@@ -50,24 +50,48 @@ func (p *WaitPool) Put(x any) {
 	p.cond.Signal()
 }
 
+// DevicePools holds the buffer pools used by a Device. A single DevicePools
+// may be shared across multiple Devices to reduce memory overhead from
+// per-device sync.Pool retention.
+type DevicePools struct {
+	messageBuffers            *WaitPool
+	inboundElements           *WaitPool
+	outboundElements          *WaitPool
+	inboundElementsContainer  *WaitPool
+	outboundElementsContainer *WaitPool
+}
+
+// NewDevicePools creates a set of buffer pools suitable for sharing across
+// multiple Devices. The batchSize parameter sets the initial slice capacity
+// for element containers; use the maximum BatchSize across all Devices that
+// will share these pools.
+func NewDevicePools(batchSize int) *DevicePools {
+	return &DevicePools{
+		messageBuffers: NewWaitPool(PreallocatedBuffersPerPool, func() any {
+			return new([MaxMessageSize]byte)
+		}),
+		inboundElements: NewWaitPool(PreallocatedBuffersPerPool, func() any {
+			return new(QueueInboundElement)
+		}),
+		outboundElements: NewWaitPool(PreallocatedBuffersPerPool, func() any {
+			return new(QueueOutboundElement)
+		}),
+		inboundElementsContainer: NewWaitPool(PreallocatedBuffersPerPool, func() any {
+			s := make([]*QueueInboundElement, 0, batchSize)
+			return &QueueInboundElementsContainer{elems: s}
+		}),
+		outboundElementsContainer: NewWaitPool(PreallocatedBuffersPerPool, func() any {
+			s := make([]*QueueOutboundElement, 0, batchSize)
+			return &QueueOutboundElementsContainer{elems: s}
+		}),
+	}
+}
+
 func (device *Device) PopulatePools() {
-	device.pool.inboundElementsContainer = NewWaitPool(PreallocatedBuffersPerPool, func() any {
-		s := make([]*QueueInboundElement, 0, device.BatchSize())
-		return &QueueInboundElementsContainer{elems: s}
-	})
-	device.pool.outboundElementsContainer = NewWaitPool(PreallocatedBuffersPerPool, func() any {
-		s := make([]*QueueOutboundElement, 0, device.BatchSize())
-		return &QueueOutboundElementsContainer{elems: s}
-	})
-	device.pool.messageBuffers = NewWaitPool(PreallocatedBuffersPerPool, func() any {
-		return new([MaxMessageSize]byte)
-	})
-	device.pool.inboundElements = NewWaitPool(PreallocatedBuffersPerPool, func() any {
-		return new(QueueInboundElement)
-	})
-	device.pool.outboundElements = NewWaitPool(PreallocatedBuffersPerPool, func() any {
-		return new(QueueOutboundElement)
-	})
+	if device.pool != nil {
+		return
+	}
+	device.pool = NewDevicePools(device.BatchSize())
 }
 
 func (device *Device) GetInboundElementsContainer() *QueueInboundElementsContainer {

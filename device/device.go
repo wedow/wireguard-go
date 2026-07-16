@@ -74,13 +74,7 @@ type Device struct {
 	indexTable    IndexTable
 	cookieChecker CookieChecker
 
-	pool struct {
-		inboundElementsContainer  *WaitPool
-		outboundElementsContainer *WaitPool
-		messageBuffers            *WaitPool
-		inboundElements           *WaitPool
-		outboundElements          *WaitPool
-	}
+	pool *DevicePools
 
 	queue struct {
 		encryption *outboundQueue
@@ -296,7 +290,19 @@ func (device *Device) SetPrivateKey(sk NoisePrivateKey) error {
 	return nil
 }
 
-func NewDevice(tunDevice tun.Device, bind conn.Bind, logger *Logger) *Device {
+// A DeviceOption configures a Device during construction.
+type DeviceOption func(*Device)
+
+// OptionPools configures the Device to use the provided shared pools instead
+// of creating its own. This is useful when running many Devices in a single
+// process to avoid per-device sync.Pool memory retention.
+func OptionPools(pools *DevicePools) DeviceOption {
+	return func(d *Device) {
+		d.pool = pools
+	}
+}
+
+func NewDevice(tunDevice tun.Device, bind conn.Bind, logger *Logger, opts ...DeviceOption) *Device {
 	device := new(Device)
 	device.state.state.Store(uint32(deviceStateDown))
 	device.closed = make(chan struct{})
@@ -313,6 +319,9 @@ func NewDevice(tunDevice tun.Device, bind conn.Bind, logger *Logger) *Device {
 	device.rate.limiter.Init()
 	device.indexTable.Init()
 
+	for _, o := range opts {
+		o(device)
+	}
 	device.PopulatePools()
 
 	// create queues

@@ -12,11 +12,13 @@ func TestAutodrainingQueueFinalizerNeedTracksPoolAccounting(t *testing.T) {
 	bounded := func() *WaitPool { return NewWaitPool(1, func() any { return nil }) }
 
 	device := &Device{}
-	device.pool.messageBuffers = unbounded()
-	device.pool.inboundElements = unbounded()
-	device.pool.inboundElementsContainer = unbounded()
-	device.pool.outboundElements = unbounded()
-	device.pool.outboundElementsContainer = unbounded()
+	device.pool = &DevicePools{
+		messageBuffers:            unbounded(),
+		inboundElements:           unbounded(),
+		inboundElementsContainer:  unbounded(),
+		outboundElements:          unbounded(),
+		outboundElementsContainer: unbounded(),
+	}
 
 	if device.needsInboundQueueFinalizer() {
 		t.Fatal("unbounded inbound pools should not need queue finalizer")
